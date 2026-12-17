@@ -1,4 +1,4 @@
-"""W4 (part 1): is ONE key point outside the window?
+"""W4: is a key point / a person outside the window?
 
 A key point counts as "out" only if BOTH are true:
   1. the model is sure enough about it (confidence >= min_confidence), and
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from bus_safety.domain.models import Point
+from bus_safety.domain.models import PersonPose, Point
 
 DEFAULT_MIN_CONFIDENCE = 0.5  # provisional, to be measured
 
@@ -41,3 +41,15 @@ def point_is_out(point: Point | None, zone: WindowZone,
     if point.confidence < min_confidence:
         return False
     return zone.contains(point)
+
+
+def person_is_suspicious(person: PersonPose, zone: WindowZone,
+                         min_confidence: float = DEFAULT_MIN_CONFIDENCE) -> bool:
+    """True if ANY of the head or either hand is out of the window.
+
+    One part out is enough: the whole body does not have to be out.
+    This answers for ONE frame only. Whether it lasts long enough to alert
+    is decided later by the persistence filter (W5), not here.
+    """
+    parts = (person.head, person.left_hand, person.right_hand)
+    return any(point_is_out(part, zone, min_confidence) for part in parts)

@@ -1,7 +1,7 @@
 import pytest
 
-from bus_safety.domain.models import Point
-from bus_safety.domain.window_rule import WindowZone, point_is_out
+from bus_safety.domain.models import PersonPose, Point
+from bus_safety.domain.window_rule import WindowZone, person_is_suspicious, point_is_out
 
 ZONE = WindowZone(x1=100, y1=100, x2=500, y2=300)
 
@@ -38,3 +38,33 @@ def test_just_below_minimum_is_unreliable():
 def test_bad_zone_is_rejected():
     with pytest.raises(ValueError):
         WindowZone(x1=500, y1=100, x2=100, y2=300)
+
+
+INSIDE = Point(300, 200, 0.9)    # in the window opening = out of the bus
+FAR = Point(300, 600, 0.9)       # well inside the bus
+UNSURE = Point(300, 200, 0.1)    # in the opening but the model is guessing
+
+
+def test_person_with_head_out_is_suspicious():
+    assert person_is_suspicious(PersonPose(head=INSIDE, left_hand=FAR, right_hand=FAR), ZONE) is True
+
+
+def test_person_with_one_hand_out_is_suspicious():
+    assert person_is_suspicious(PersonPose(head=FAR, left_hand=FAR, right_hand=INSIDE), ZONE) is True
+
+
+def test_head_out_and_one_hand_in_is_still_suspicious():
+    # the case discussed: head out, left hand in, right hand out
+    assert person_is_suspicious(PersonPose(head=INSIDE, left_hand=FAR, right_hand=INSIDE), ZONE) is True
+
+
+def test_person_with_everything_inside_the_bus_is_not_suspicious():
+    assert person_is_suspicious(PersonPose(head=FAR, left_hand=FAR, right_hand=FAR), ZONE) is False
+
+
+def test_person_whose_only_out_part_is_unsure_is_not_suspicious():
+    assert person_is_suspicious(PersonPose(head=FAR, left_hand=UNSURE, right_hand=FAR), ZONE) is False
+
+
+def test_person_with_no_points_is_not_suspicious():
+    assert person_is_suspicious(PersonPose(), ZONE) is False

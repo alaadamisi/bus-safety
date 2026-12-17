@@ -1,7 +1,11 @@
-r"""First experiment: does the pose model see a person in a photo?
+r"""Experiment: does the pose model see a person in each photo?
 
-Run from the project root:
-    .venv\Scripts\python.exe scripts\try_pose.py test_media\w1.jpg
+Run from the project root, with one or more photos:
+    .venv\Scripts\python.exe scripts\try_pose.py test_media\w1.jpg test_media\w2.jpg
+
+Prints one short line per person: how sure the model is about the nose
+and the wrists. A key point with confidence below 0.5 is NOT trusted by
+the window rule (window_rule.py). Saves <name>_out.jpg with the points drawn.
 
 This is an experiment script, not part of the product code.
 """
@@ -10,31 +14,24 @@ import time
 
 from ultralytics import YOLO
 
-NAMES = [
-    "nose", "left_eye", "right_eye", "left_ear", "right_ear",
-    "left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
-    "left_wrist", "right_wrist", "left_hip", "right_hip",
-    "left_knee", "right_knee", "left_ankle", "right_ankle",
-]
+NOSE, L_WRIST, R_WRIST = 0, 9, 10   # standard COCO key point numbers
+TRUST = 0.5                          # same provisional limit as window_rule.py
 
-path = sys.argv[1]
 model = YOLO("yolo11n-pose.pt")
 
-start = time.time()
-result = model(path, imgsz=640, verbose=False)[0]
-seconds = time.time() - start
-
-print(f"time: {seconds:.2f} s")
-print(f"people found: {len(result.boxes)}")
-
-if result.keypoints is not None:
-    for i in range(len(result.boxes)):
-        print(f"--- person {i + 1} ---")
-        xy = result.keypoints.xy[i].tolist()
-        conf = result.keypoints.conf[i].tolist()
-        for name, (x, y), c in zip(NAMES, xy, conf):
-            print(f"{name:15s} x={x:7.1f} y={y:7.1f} conf={c:.2f}")
-
-out = path.rsplit(".", 1)[0] + "_out.jpg"
-result.save(filename=out)
-print(f"saved: {out}")
+for path in sys.argv[1:]:
+    start = time.time()
+    result = model(path, imgsz=640, verbose=False)[0]
+    seconds = time.time() - start
+    count = len(result.boxes)
+    print(f"\n{path}: {count} person(s), {seconds:.2f} s")
+    if result.keypoints is not None:
+        for i in range(count):
+            conf = result.keypoints.conf[i].tolist()
+            def mark(c):
+                return f"{c:.2f} {'OK' if c >= TRUST else 'ignored'}"
+            print(f"  nose: {mark(conf[NOSE])} | "
+                  f"left wrist: {mark(conf[L_WRIST])} | "
+                  f"right wrist: {mark(conf[R_WRIST])}")
+    result.save(filename=path.rsplit(".", 1)[0] + "_out.jpg")
+print("\ndone")

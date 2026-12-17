@@ -5,3 +5,8 @@ __pycache__/
 *.pt
 *.onnx
 *.mp4
+*.mov
+*.avi
+*.jpg
+*.jpeg
+*.heic

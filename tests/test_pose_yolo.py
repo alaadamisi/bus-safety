@@ -103,3 +103,25 @@ def test_image_size_is_passed_to_the_model():
 
     YoloPoseDetector(model=model, imgsz=320).detect(object(), 0.0)
     assert seen["imgsz"] == 320
+
+
+def test_person_confidence_limit_is_passed_to_the_model():
+    seen = {}
+
+    def model(image, **kwargs):
+        seen.update(kwargs)
+        return [SimpleNamespace(keypoints=None)]
+
+    YoloPoseDetector(model=model).detect(object(), 0.0)
+    assert seen["conf"] == 0.5          # the provisional default
+
+
+def test_person_confidence_limit_can_be_changed():
+    seen = {}
+
+    def model(image, **kwargs):
+        seen.update(kwargs)
+        return [SimpleNamespace(keypoints=None)]
+
+    YoloPoseDetector(model=model, min_person_confidence=0.7).detect(object(), 0.0)
+    assert seen["conf"] == 0.7

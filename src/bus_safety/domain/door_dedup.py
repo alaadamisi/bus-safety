@@ -6,6 +6,10 @@ each level, so we do not annoy the driver".
 The level rule (door_level.py) answers every frame. Without this memory a
 vehicle that stays dangerous would alert on EVERY frame. Here we remember
 which (vehicle, level) pairs were already announced.
+
+Decision (19 Dec, Alaa): once a vehicle was announced as CRITICAL, it gets no
+WARNING afterwards when it drops back. A new warning after a critical one
+would confuse the driver. WARNING then CRITICAL still alerts (escalation).
 """
 from __future__ import annotations
 
@@ -21,6 +25,8 @@ class OncePerVehicleLevel:
         if level is None:
             return False
         key = (track_id, level)
+        if level == AlertLevel.WARNING and (track_id, AlertLevel.CRITICAL) in self._announced:
+            return False
         if key in self._announced:
             return False
         self._announced.add(key)

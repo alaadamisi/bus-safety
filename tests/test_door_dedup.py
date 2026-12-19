@@ -54,3 +54,22 @@ def test_forget_does_not_touch_other_vehicles():
 
 def test_forget_unknown_vehicle_is_harmless():
     OncePerVehicleLevel().forget(99)
+
+
+def test_warning_after_critical_does_not_alert():
+    d = OncePerVehicleLevel()
+    d.try_alert(1, C)
+    assert d.try_alert(1, W) is False
+
+
+def test_warning_after_critical_only_for_the_same_vehicle():
+    d = OncePerVehicleLevel()
+    d.try_alert(1, C)
+    assert d.try_alert(2, W) is True
+
+
+def test_forgotten_vehicle_can_warn_again_after_critical():
+    d = OncePerVehicleLevel()
+    d.try_alert(1, C)
+    d.forget(1)
+    assert d.try_alert(1, W) is True

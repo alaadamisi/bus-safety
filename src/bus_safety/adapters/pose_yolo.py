@@ -58,20 +58,48 @@ class YoloPoseDetector:
     """PoseDetector backed by an Ultralytics pose model."""
 
     def __init__(self, model: Any = None, weights: str = "yolo11n-pose.pt",
-                 imgsz: int = 640, min_person_confidence: float = 0.5) -> None:
+                 imgsz: int = 640, min_person_confidence: float = 0.5,
+                 device: str | None = None) -> None:
         if model is None:
             from ultralytics import YOLO  # imported here: tests do not need it
             model = YOLO(weights)
         self._model = model
         self._imgsz = imgsz
         self._min_person_confidence = min_person_confidence
+        self._device = device          # None = let Ultralytics choose; "cpu" = force
 
     def detect(self, image: Any, timestamp: float) -> PoseFrame:
+        options: dict[str, Any] = {}
+        if self._device is not None:
+            options["device"] = self._device
         results = self._model(image, imgsz=self._imgsz,
-                              conf=self._min_person_confidence, verbose=False)
+                              conf=self._min_person_confidence, verbose=False,
+                              **options)
         keypoints = results[0].keypoints
         if keypoints is None:
             return PoseFrame(timestamp=timestamp, persons=())
         data = np.asarray(keypoints.data)          # shape (people, 17, 3)
         persons = tuple(person_from_keypoints(i, person) for i, person in enumerate(data))
         return PoseFrame(timestamp=timestamp, persons=persons)
+
+
+class CachedPoseDetector:
+    """Runs the model once per frame when several windows read the same frame.
+
+    Same image object AND same timestamp -> the earlier PoseFrame is returned
+    and the model is not called again. (From Samer's window work.)
+    """
+
+    def __init__(self, detector: Any) -> None:
+        self._detector = detector
+        self._image: Any = None
+        self.last_frame: PoseFrame | None = None
+
+    def detect(self, image: Any, timestamp: float) -> PoseFrame:
+        if (self.last_frame is not None and image is self._image
+                and timestamp == self.last_frame.timestamp):
+            return self.last_frame
+        frame = self._detector.detect(image, timestamp)
+        self._image = image
+        self.last_frame = frame
+        return frame

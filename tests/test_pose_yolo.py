@@ -125,3 +125,27 @@ def test_person_confidence_limit_can_be_changed():
 
     YoloPoseDetector(model=model, min_person_confidence=0.7).detect(object(), 0.0)
     assert seen["conf"] == 0.7
+
+
+# --- device option (from Samer's window work) ---
+
+def recording_model(people):
+    inner = fake_model(people)
+    calls = []
+
+    def model(image, **kwargs):
+        calls.append(kwargs)
+        return inner(image, **kwargs)
+    return model, calls
+
+
+def test_device_is_not_sent_when_not_given():
+    model, calls = recording_model([blank()])
+    YoloPoseDetector(model=model).detect(object(), 0)
+    assert "device" not in calls[0]
+
+
+def test_device_is_sent_when_given():
+    model, calls = recording_model([blank()])
+    YoloPoseDetector(model=model, device="cpu").detect(object(), 0)
+    assert calls[0]["device"] == "cpu"

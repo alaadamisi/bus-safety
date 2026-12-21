@@ -138,3 +138,86 @@ def test_returned_alerts_equal_what_the_screen_received():
     returned = system.process(object(), 1.0)
     returned += run_window_alert(system, det, start=2.0)
     assert returned == sink.alerts
+
+
+# ---- one cycle fails: the other must keep working -------------------------
+
+import logging
+
+import pytest
+
+
+class BrokenDetector:
+    def detect(self, image, timestamp):
+        raise RuntimeError("window model crashed")
+
+
+class BrokenTracker:
+    def track(self, image, timestamp):
+        raise RuntimeError("door model crashed")
+
+
+def build_broken(window_broken=False, door_broken=False, on_error=None):
+    det = BrokenDetector() if window_broken else FakeDetector()
+    trk = BrokenTracker() if door_broken else FakeTracker()
+    sink = FakeSink()
+    window = WindowMonitor(det, sink, WINDOW_ZONE)
+    doorm = DoorMonitor(trk, FakeDoor(DoorState.OPEN), sink, DOOR_ZONE, (0.0, 0.0))
+    return BusSafetySystem(window, doorm, on_error=on_error), det, trk, sink
+
+
+def test_window_error_does_not_stop_the_door():
+    errors = []
+    system, det, trk, sink = build_broken(
+        window_broken=True, on_error=lambda *a: errors.append(a))
+    trk.distances = {7: 100.0}
+    system.process(object(), 0.0)
+    trk.distances = {7: 50.0}
+    got = system.process(object(), 1.0)
+    assert [a.source for a in got] == [AlertSource.DOOR]
+    assert [e[0] for e in errors] == ["window", "window"]   # one per frame
+
+
+def test_door_error_does_not_stop_the_window():
+    errors = []
+    system, det, trk, sink = build_broken(
+        door_broken=True, on_error=lambda *a: errors.append(a))
+    got = run_window_alert(system, det)
+    assert [a.source for a in got] == [AlertSource.WINDOW]
+    assert errors and all(e[0] == "door" for e in errors)
+
+
+def test_error_handler_gets_the_error_and_the_time():
+    errors = []
+    system, *_ = build_broken(window_broken=True, on_error=lambda *a: errors.append(a))
+    system.process(object(), 2.5)
+    name, error, timestamp = errors[0]
+    assert name == "window"
+    assert isinstance(error, RuntimeError) and "crashed" in str(error)
+    assert timestamp == 2.5
+
+
+def test_both_cycles_broken_returns_nothing_and_reports_both():
+    errors = []
+    system, *_ = build_broken(True, True, on_error=lambda *a: errors.append(a))
+    assert system.process(object(), 0.0) == []
+    assert [e[0] for e in errors] == ["window", "door"]
+
+
+def test_default_is_to_log_the_error_not_hide_it(caplog):
+    system, *_ = build_broken(window_broken=True)      # no on_error given
+    with caplog.at_level(logging.ERROR, logger="bus_safety"):
+        assert system.process(object(), 0.0) == []
+    assert "window cycle failed" in caplog.text
+    assert "window model crashed" in caplog.text       # traceback is kept
+
+
+def test_ctrl_c_is_not_swallowed():
+    class Interrupted:
+        def detect(self, image, timestamp):
+            raise KeyboardInterrupt
+    sink = FakeSink()
+    window = WindowMonitor(Interrupted(), sink, WINDOW_ZONE)
+    doorm = DoorMonitor(FakeTracker(), FakeDoor(), sink, DOOR_ZONE, (0.0, 0.0))
+    with pytest.raises(KeyboardInterrupt):
+        BusSafetySystem(window, doorm).process(object(), 0.0)

@@ -46,9 +46,9 @@ class FakeSink:
         self.alerts.append(alert)
 
 
-def make(zone=ZONE, state=DoorState.OPEN):
+def make(zone=ZONE, state=DoorState.OPEN, **options):
     tracker, door, sink = FakeTracker(), FakeDoor(state), FakeSink()
-    return DoorMonitor(tracker, door, sink, zone, DOOR_POINT), tracker, door, sink
+    return DoorMonitor(tracker, door, sink, zone, DOOR_POINT, **options), tracker, door, sink
 
 
 def see(monitor, tracker, time, *vehicles):
@@ -139,3 +139,56 @@ def test_door_just_closed_is_watched_for_five_seconds_then_not():
     assert tracker.calls == 2
     see(monitor, tracker, 15.1, vehicle(1, 100))    # more than 5 s after: not watched
     assert tracker.calls == 2
+
+
+# ---- forgetting vehicles that are gone ------------------------------------
+
+import pytest
+
+
+def test_vehicle_gone_for_a_long_time_is_forgotten_and_can_alert_again():
+    monitor, tracker, _, sink = make()
+    see(monitor, tracker, 0.0, vehicle(1, 100))
+    see(monitor, tracker, 1.0, vehicle(1, 50))       # 50 px/s, 1 s: critical
+    see(monitor, tracker, 2.0)                        # the vehicle leaves
+    see(monitor, tracker, 20.0, vehicle(1, 100))     # same id, 18 s later: a NEW vehicle
+    see(monitor, tracker, 21.0, vehicle(1, 50))      # critical again
+    assert [a.level for a in sink.alerts] == [AlertLevel.CRITICAL, AlertLevel.CRITICAL]
+
+
+def test_vehicle_lost_for_a_moment_keeps_its_memory():
+    monitor, tracker, _, sink = make()
+    see(monitor, tracker, 0.0, vehicle(1, 100))
+    see(monitor, tracker, 1.0, vehicle(1, 50))       # critical, announced
+    see(monitor, tracker, 2.0)                        # lost for 3 s only (less than 5)
+    see(monitor, tracker, 4.0, vehicle(1, 20))       # back: still critical, no repeat
+    assert [a.level for a in sink.alerts] == [AlertLevel.CRITICAL]
+
+
+def test_old_speed_is_not_used_for_a_returning_vehicle():
+    monitor, tracker, _, sink = make()
+    see(monitor, tracker, 0.0, vehicle(1, 100))
+    see(monitor, tracker, 30.0, vehicle(1, 90))      # forgotten in between: first sighting again
+    assert sink.alerts == []                          # (old memory would give a 0.33 px/s warning)
+
+
+def test_memory_does_not_grow_with_new_vehicles():
+    monitor, tracker, _, _ = make()
+    for i in range(100):
+        see(monitor, tracker, i * 10.0, vehicle(i, 100))   # a new vehicle every 10 s
+    assert len(monitor._last_seen) == 1
+
+
+def test_forget_after_can_be_changed():
+    monitor, tracker, _, sink = make(forget_after=1.0)
+    see(monitor, tracker, 0.0, vehicle(1, 100))
+    see(monitor, tracker, 1.0, vehicle(1, 50))       # critical
+    see(monitor, tracker, 2.0)
+    see(monitor, tracker, 4.0, vehicle(1, 100))      # 3 s > 1 s: forgotten
+    see(monitor, tracker, 5.0, vehicle(1, 50))
+    assert len(sink.alerts) == 2
+
+
+def test_forget_after_must_be_positive():
+    with pytest.raises(ValueError):
+        make(forget_after=0)

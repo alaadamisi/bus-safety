@@ -14,9 +14,17 @@ Order of work for every camera frame (brief, section 6.2):
 This file only ORDERS the steps. The decisions live in the domain, and the
 outside world is reached only through ports, so it is tested with fakes.
 
-Known limit: the memory of a vehicle (speed history, alerts already sent) is
-never cleared here. A vehicle the tracker loses for a moment must not alert
-twice when it comes back. Clearing old vehicles is left for later.
+Memory of a vehicle (speed history, alerts already sent): a vehicle the
+tracker loses for a moment must not alert twice when it comes back, so the
+memory is kept. But it is not kept forever: a vehicle not seen for more than
+`forget_after` seconds is forgotten. Then the memory does not grow while the
+bus runs for hours, and a tracker id that is reused for a NEW vehicle does not
+inherit the old vehicle's speed or its "already announced" mark.
+
+`forget_after` (5 s) is a PROVISIONAL number, to be measured. A vehicle lost for
+longer than that and then seen again is treated as new, so it can alert again.
+Time is the frame timestamps, never the wall clock. Frames skipped because the
+door is not watched do not count as "not seen": they are not looked at at all.
 """
 from __future__ import annotations
 
@@ -40,7 +48,10 @@ class DoorMonitor:
                  zone: DangerZone, door_point: tuple[float, float],
                  schedule: DoorMonitorSchedule | None = None,
                  estimator: ApproachEstimator | None = None,
-                 dedup: OncePerVehicleLevel | None = None) -> None:
+                 dedup: OncePerVehicleLevel | None = None,
+                 forget_after: float = 5.0) -> None:
+        if forget_after <= 0:
+            raise ValueError("forget_after must be > 0 seconds")
         self._tracker = tracker
         self._door = door
         self._sink = sink
@@ -49,6 +60,8 @@ class DoorMonitor:
         self._schedule = schedule or DoorMonitorSchedule()
         self._estimator = estimator or ApproachEstimator()
         self._dedup = dedup or OncePerVehicleLevel()
+        self._forget_after = forget_after
+        self._last_seen: dict[int, float] = {}   # track_id -> time of last sighting
 
     def process(self, image: Any, timestamp: float) -> list[Alert]:
         """Handle one frame. Returns the alerts that were sent (maybe none)."""
@@ -57,7 +70,11 @@ class DoorMonitor:
 
         sent: list[Alert] = []
         frame = self._tracker.track(image, timestamp)
+        # Forget BEFORE looking at this frame's vehicles: a vehicle that comes
+        # back with the same id after a long gap must be treated as new.
+        self._forget_old_vehicles(timestamp)
         for vehicle in frame.vehicles:
+            self._last_seen[vehicle.track_id] = timestamp
             distance = distance_to_door(vehicle.box, self._door_point)
             speed = self._estimator.update(vehicle.track_id, timestamp, distance)
             ttc = None if speed is None else time_to_collision(distance, speed)
@@ -73,3 +90,12 @@ class DoorMonitor:
                 self._sink.emit(alert)
                 sent.append(alert)
         return sent
+
+    def _forget_old_vehicles(self, timestamp: float) -> None:
+        """Drop every vehicle not seen for more than `forget_after` seconds."""
+        gone = [track_id for track_id, seen in self._last_seen.items()
+                if timestamp - seen > self._forget_after]
+        for track_id in gone:
+            del self._last_seen[track_id]
+            self._estimator.forget(track_id)
+            self._dedup.forget(track_id)

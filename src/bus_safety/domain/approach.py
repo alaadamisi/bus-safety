@@ -36,31 +36,57 @@ def distance_to_door(box: BoundingBox, door_point: tuple[float, float]) -> float
 
 
 class ApproachEstimator:
-    """Closing speed of each tracked vehicle, from its distance in two frames.
+    """Closing speed of each tracked vehicle, measured over a short time window.
 
-    closing speed = (previous distance - current distance) / elapsed time
+    closing speed = (distance then - distance now) / (time now - time then)
     Positive = coming closer. Negative = moving away. 0 = not moving.
-    No smoothing yet: a jumpy box can give a jumpy speed. To be measured.
+
+    Smoothing: "then" is NOT the previous frame but the most recent sighting
+    that is at least `window` seconds old. A detection box jitters by a few
+    pixels from frame to frame; over one frame that looks like a fast
+    movement, over half a second it hardly matters. The price: a vehicle gets
+    no speed (None) during the first `window` seconds after it is first seen,
+    and a real change of speed shows up about window/2 late. With frames
+    further apart than `window` (slow processing) this is the old behaviour,
+    previous frame against current frame.
+
+    window = 0 switches smoothing off (previous frame, as before).
+    The default 0.5 s is PROVISIONAL, to be measured on the door videos.
     """
 
-    def __init__(self) -> None:
-        self._last: dict[int, tuple[float, float]] = {}  # track_id -> (time, distance)
+    def __init__(self, window: float = 0.5) -> None:
+        if window < 0:
+            raise ValueError("window must be >= 0 seconds")
+        self._window = window
+        # track_id -> sightings (time, distance), oldest first, times strictly growing.
+        # Only what the window needs is kept: the baseline sighting and everything after it.
+        self._history: dict[int, list[tuple[float, float]]] = {}
 
     def update(self, track_id: int, timestamp: float, distance: float) -> float | None:
         """Feed one observation. Returns the closing speed, or None if it cannot be known yet.
 
-        None for the first sighting of a vehicle (nothing to compare with),
-        and when time did not move forward (cannot divide by zero or by a negative time).
+        None for the first sightings of a vehicle (not yet `window` seconds of history),
+        and when time did not move forward (cannot divide by zero or by a negative time);
+        then the history starts again from this observation.
         """
-        previous = self._last.get(track_id)
-        self._last[track_id] = (timestamp, distance)
-        if previous is None:
+        history = self._history.setdefault(track_id, [])
+        if history and timestamp <= history[-1][0]:
+            self._history[track_id] = [(timestamp, distance)]
             return None
-        elapsed = timestamp - previous[0]
-        if elapsed <= 0:
+        history.append((timestamp, distance))
+
+        limit = timestamp - self._window
+        baseline = None
+        for index in range(len(history) - 2, -1, -1):   # newest old sighting first
+            if history[index][0] <= limit:
+                baseline = index
+                break
+        if baseline is None:
             return None
-        return (previous[1] - distance) / elapsed
+        del history[:baseline]                          # nothing older is needed any more
+        then_time, then_distance = history[0]
+        return (then_distance - distance) / (timestamp - then_time)
 
     def forget(self, track_id: int) -> None:
         """Drop a vehicle that left the picture."""
-        self._last.pop(track_id, None)
+        self._history.pop(track_id, None)

@@ -2,6 +2,7 @@
 from bus_safety.application.bus_system import BusSafetySystem
 from bus_safety.application.door_cycle import DoorMonitor
 from bus_safety.application.window_cycle import WindowMonitor
+from bus_safety.domain.approach import ApproachEstimator
 from bus_safety.domain.danger_zone import DangerZone
 from bus_safety.domain.door_monitor import DoorState
 from bus_safety.domain.models import (
@@ -55,10 +56,10 @@ class FakeSink:
         self.alerts.append(alert)
 
 
-def build(door_state=DoorState.OPEN):
+def build(door_state=DoorState.OPEN, **door_options):
     det, trk, door, sink = FakeDetector(), FakeTracker(), FakeDoor(door_state), FakeSink()
     window = WindowMonitor(det, sink, WINDOW_ZONE)
-    doorm = DoorMonitor(trk, door, sink, DOOR_ZONE, (0.0, 0.0))
+    doorm = DoorMonitor(trk, door, sink, DOOR_ZONE, (0.0, 0.0), **door_options)
     return BusSafetySystem(window, doorm), det, trk, door, sink
 
 
@@ -99,7 +100,9 @@ def test_door_alert_comes_through_the_system():
 
 
 def test_both_alerts_in_the_same_frame_window_first():
-    system, det, trk, door, sink = build()
+    # speed smoothing off here (window=0): this test is about the two cycles
+    # sharing a frame, and with 0.1 s frames smoothing would delay the door speed
+    system, det, trk, door, sink = build(estimator=ApproachEstimator(window=0.0))
     trk.distances = {7: 100.0}
     det.out = True
     t = 0.0

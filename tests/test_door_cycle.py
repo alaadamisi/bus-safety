@@ -145,6 +145,27 @@ def test_door_just_closed_is_watched_for_five_seconds_then_not():
 
 import pytest
 
+from bus_safety.domain.approach import ApproachEstimator
+
+
+def jitter_only(monitor, tracker, frames=20):
+    """A vehicle that does NOT move, its box jittering 5 px, 8 frames per second."""
+    for k in range(frames):
+        see(monitor, tracker, k * 0.125, vehicle(1, 100 + (5 if k % 2 else -5)))
+
+
+def test_a_standing_vehicle_with_a_jittery_box_does_not_alert():
+    monitor, tracker, _, sink = make()                 # smoothing on (default)
+    jitter_only(monitor, tracker)
+    assert sink.alerts == []
+
+
+def test_without_smoothing_the_same_jitter_gives_a_false_alert():
+    # this is WHY smoothing exists: raw 10 px in 0.125 s looks like 80 px/s, ttc 1.2 s
+    monitor, tracker, _, sink = make(estimator=ApproachEstimator(window=0.0))
+    jitter_only(monitor, tracker)
+    assert [a.level for a in sink.alerts] == [AlertLevel.CRITICAL]
+
 
 def test_vehicle_gone_for_a_long_time_is_forgotten_and_can_alert_again():
     monitor, tracker, _, sink = make()

@@ -1,0 +1,7 @@
+{
+  "frame_width": 960,
+  "danger_zone": {"x1": 460, "y1": 100, "x2": 1000, "y2": 500},
+  "door_point": {"x": 570, "y": 480},
+  "grace_seconds": 5.0
+}
+

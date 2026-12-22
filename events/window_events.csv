@@ -1,0 +1,13 @@
+# Event sheet for the WINDOW videos. One row = one stretch of time.
+# video         = the number in the trace file name: trace_1938.csv -> 1938
+# start,end     = seconds from the start of the video
+# expect_alert  = yes if the driver SHOULD be alerted during it, no if NOT
+# DRAFT: the times are estimates from looking at frames (about +-0.5 s).
+# The person who filmed must watch each video and correct them.
+video,start,end,expect_alert,note
+1938,4.0,9.5,yes,hand out (confirmed by the person who filmed)
+1938,11.0,16.8,no,head did not go out (confirmed by the person who filmed)
+1939,4.0,10.0,yes,hand out from 4.0 and head out 5.5 to about 9 - all inside at 10 (confirmed by the person who filmed)
+1940,0.0,4.5,yes,hand out from the start to about 4.5 - confirmed by the person who filmed
+1940,5.0,7.0,no,person inside with a hand on the wheel - confirmed by the person who filmed
+1940,7.5,11.0,yes,hand out at 7.5 and head a fraction of a second later - start confirmed - end 11.0 is an estimate

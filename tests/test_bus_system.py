@@ -224,3 +224,59 @@ def test_ctrl_c_is_not_swallowed():
     doorm = DoorMonitor(FakeTracker(), FakeDoor(), sink, DOOR_ZONE, (0.0, 0.0))
     with pytest.raises(KeyboardInterrupt):
         BusSafetySystem(window, doorm).process(object(), 0.0)
+
+
+# ---- two cameras: the door may get its own image -------------------------------
+
+class SeeingDetector(FakeDetector):
+    def __init__(self):
+        super().__init__()
+        self.images = []
+
+    def detect(self, image, timestamp):
+        self.images.append(image)
+        return super().detect(image, timestamp)
+
+
+class SeeingTracker(FakeTracker):
+    def __init__(self):
+        super().__init__()
+        self.images = []
+
+    def track(self, image, timestamp):
+        self.images.append(image)
+        return super().track(image, timestamp)
+
+
+def build_seeing():
+    det, trk, sink = SeeingDetector(), SeeingTracker(), FakeSink()
+    window = WindowMonitor(det, sink, WINDOW_ZONE)
+    doorm = DoorMonitor(trk, FakeDoor(DoorState.OPEN), sink, DOOR_ZONE, (0.0, 0.0))
+    return BusSafetySystem(window, doorm), det, trk
+
+
+def test_one_camera_gives_the_same_image_to_both_cycles():
+    system, det, trk = build_seeing()
+    image = object()
+    system.process(image, 0.0)
+    assert det.images == [image]
+    assert trk.images == [image]
+
+
+def test_two_cameras_each_cycle_gets_its_own_image():
+    system, det, trk = build_seeing()
+    window_image, door_image = object(), object()
+    system.process(window_image, 0.0, door_image=door_image)
+    assert det.images == [window_image]
+    assert trk.images == [door_image]
+
+
+def test_two_cameras_both_cycles_use_the_same_timestamp_and_still_alert():
+    system, det, trk = build_seeing()
+    det.out = True
+    trk.distances = {7: 100.0}
+    sent = []
+    for i in range(10):
+        trk.distances = {7: 100.0 - i * 10.0}
+        sent += system.process(object(), i * 0.1, door_image=object())
+    assert any(a.source == AlertSource.WINDOW for a in sent)

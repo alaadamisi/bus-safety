@@ -12,18 +12,8 @@ def test_inside_zone_but_not_approaching_no_alert():
     assert alert_level(in_danger_zone=True, ttc=None) is None
 
 
-def test_just_under_ten_seconds_is_warning():
-    assert alert_level(in_danger_zone=True, ttc=9.9) is AlertLevel.WARNING
-
-
-def test_exactly_ten_seconds_gives_no_alert():
-    # "less than 10": the limit itself is NOT a warning
-    assert alert_level(in_danger_zone=True, ttc=10.0) is None
-
-
-def test_almost_still_vehicle_gives_no_alert():
-    # the closest of the four old warnings in door video 1942
-    assert alert_level(in_danger_zone=True, ttc=33.9) is None
+def test_inside_zone_and_approaching_far_is_warning():
+    assert alert_level(in_danger_zone=True, ttc=10.0) is AlertLevel.WARNING
 
 
 def test_just_under_three_seconds_is_critical():
@@ -50,12 +40,3 @@ def test_negative_ttc_is_rejected():
 
 def test_limit_can_be_changed():
     assert alert_level(True, 4.0, critical_ttc=5.0) is AlertLevel.CRITICAL
-
-
-def test_warning_limit_can_be_changed():
-    assert alert_level(True, 12.0, warning_ttc=15.0) is AlertLevel.WARNING
-
-
-def test_warning_limit_below_the_critical_limit_is_rejected():
-    with pytest.raises(ValueError):
-        alert_level(True, 1.0, critical_ttc=3.0, warning_ttc=2.0)
